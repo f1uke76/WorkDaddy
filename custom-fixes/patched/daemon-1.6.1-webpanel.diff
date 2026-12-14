@@ -1,0 +1,143 @@
+--- a/scripts/daemon.js
++++ b/scripts/daemon.js
+@@ -601,7 +601,23 @@
+   dataDir: sharedDataDir(),
+   runtime: { version: DAEMON_VERSION, profileId: PROFILE.id, platform: process.platform },
+ });
+-const HOST = '127.0.0.1';
++// 网页版面板：默认仍只监听本机。要供手机（局域网 / 路由器端口映射）访问时，
++// 在 %APPDATA%\WorkDaddy\web-panel.json 写 {"bindHost":"0.0.0.0","pin":"..."}
++// 或用环境变量 WBS_BIND_HOST / WBS_PANEL_PIN 覆盖；公网暴露时 pin 必须设置。
++function readPanelConfig() {
++  try {
++    const f = path.join(process.env.APPDATA || '', 'WorkDaddy', 'web-panel.json');
++    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8')) || {};
++  } catch (_) {}
++  return {};
++}
++const PANEL_CONFIG = readPanelConfig();
++const HOST = process.env.WBS_BIND_HOST || PANEL_CONFIG.bindHost || '127.0.0.1';
++const panelPin = () => String(process.env.WBS_PANEL_PIN || PANEL_CONFIG.pin || '');
++// 口令失败计数（按来源 IP），用于限制公网爆破。
++const panelPinFailures = new Map();
++// 网页版面板的静态目录：<安装目录>/web（scripts/ 的上一级）
++const WEB_PANEL_DIR = path.join(__dirname, '..', 'web');
+ // 平台分支开关。上游历史代码把「非 Windows」一律当 macOS，Linux 适配时拆成
+ // IS_MAC / IS_LINUX 两个显式常量，避免 Linux 走进 /Applications、osascript 等分支。
+ const IS_WIN = process.platform === 'win32';
+@@ -7285,8 +7301,26 @@
+   '/api/update-status',
+   // 一键恢复重启：仅 loopback 可达，权限等同于本地 launcher；由用户在状态页确认触发，不静默执行。
+   '/api/client/relaunch',
++  // 网页版面板的口令换令牌：本身由 WBS_PANEL_PIN 保护，见 handleApi 内的实现。
++  '/api/panel/token',
+ ]);
+ 
++function isLoopbackPeer(req) {
++  const socket = req && req.socket;
++  const addr = String((socket && (socket.remoteAddress || (socket.address && socket.address().address))) || '');
++  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
++}
++
++// 面板由 daemon 自身在 /m 提供，手机以公网/局域网地址打开时 Origin 与 Host 同源。
++function isSameOriginRequest(req, origin) {
++  try {
++    const host = String(req.headers.host || '').toLowerCase();
++    return !!host && new URL(origin).host.toLowerCase() === host;
++  } catch (_) {
++    return false;
++  }
++}
++
+ function isAllowedApiOrigin(origin) {
+   if (!origin) return true; // 本地 CLI/启动器请求没有 Origin
+   if (origin === 'null') return true; // Electron file:// renderer
+@@ -7316,8 +7350,16 @@
+ 
+ function isApiRequestAuthorized(req, p) {
+   const origin = String(req.headers.origin || '');
+-  if (origin && !isAllowedApiOrigin(origin)) return false;
+-  if (PUBLIC_API_PATHS.has(p)) return true;
++  // 网页版面板由本 daemon 自己托管：同源请求（含手机经端口映射访问）视为可信来源。
++  if (origin && !isAllowedApiOrigin(origin) && !isSameOriginRequest(req, origin)) return false;
++  // 口令换令牌自身必须以 PIN 校验，不能要求先有令牌。
++  if (p === '/api/panel/token') return true;
++  if (PUBLIC_API_PATHS.has(p)) {
++    // 绑定到 0.0.0.0 后这些路径不再「仅 loopback」，外部访问一律要求令牌，
++    // 避免公网匿名读取诊断信息或触发客户端重启。
++    if (isLoopbackPeer(req)) return true;
++    return hasApiToken(req);
++  }
+   // 保留无 Origin 的手动 launcher/curl 注入兼容；诊断面包屑仍需当前 profile token。
+   if (!origin && p === '/api/inject') return true;
+   return hasApiToken(req);
+@@ -10928,6 +10970,37 @@
+     return json(res, 401, { ok: false, error: '本地 API 未授权' });
+   }
+ 
++  // 网页版面板登录：口令（WBS_PANEL_PIN）换取 API 令牌。令牌只回给知道口令的调用方，
++  // 不会随 /m 页面本身下发，公网暴露时口令是第一道门。
++  if (req.method === 'POST' && p === '/api/panel/token') {
++    const peer = String((req.socket && (req.socket.remoteAddress || '')) || '');
++    const now = Date.now();
++    const fail = panelPinFailures.get(peer) || { count: 0, until: 0 };
++    if (fail.until > now) {
++      return json(res, 429, { ok: false, error: '尝试次数过多，请稍后再试' });
++    }
++    return readBody(req).then((body) => {
++      // readBody 已把请求体解析成对象（解析失败时为空对象）。
++      const pin = String((body && body.pin) || '');
++      const expected = panelPin();
++      if (!expected) {
++        return json(res, 403, { ok: false, error: '未设置面板口令，请在 web-panel.json 里配置 pin' });
++      }
++      const a = Buffer.from(pin, 'utf8');
++      const b = Buffer.from(expected, 'utf8');
++      const okPin = a.length === b.length && crypto.timingSafeEqual(a, b);
++      if (!okPin) {
++        fail.count += 1;
++        // 连续错 8 次锁 5 分钟，挡住公网上的口令爆破。
++        if (fail.count >= 8) { fail.count = 0; fail.until = now + 5 * 60 * 1000; }
++        panelPinFailures.set(peer, fail);
++        return json(res, 401, { ok: false, error: '口令错误' });
++      }
++      panelPinFailures.delete(peer);
++      return json(res, 200, { ok: true, token: API_TOKEN, version: DAEMON_VERSION, profile: PROFILE.id });
++    });
++  }
++
+   if (req.method === 'POST' && p === '/api/inject') {
+     return injectWidgetManual().then(
+       (info) => json(res, 200, { ok: true, mounted: !!(info && info.mounted) }),
+@@ -14054,6 +14127,31 @@
+ function startServer() {
+   const server = http.createServer((req, res) => {
+     if (req.url.startsWith('/api/')) return handleApi(req, res);
++    // 网页版面板：/m 提供 <安装目录>/web 下的静态资源（手机经局域网或路由器端口映射访问）
++    if (req.method === 'GET' && /^\/m(\/|$|\?)/.test(req.url)) {
++      const rawPath = decodeURIComponent(String(req.url).split('?')[0]).replace(/^\/m\/?/, '') || 'index.html';
++      const safeRel = path.normalize(rawPath).replace(/^(\.\.[/\\])+/, '');
++      const file = path.join(WEB_PANEL_DIR, safeRel);
++      const types = {
++        '.html': 'text/html; charset=utf-8',
++        '.js': 'application/javascript; charset=utf-8',
++        '.css': 'text/css; charset=utf-8',
++        '.json': 'application/json; charset=utf-8',
++        '.svg': 'image/svg+xml',
++        '.png': 'image/png',
++        '.webp': 'image/webp',
++        '.ico': 'image/x-icon',
++      };
++      if (!file.startsWith(WEB_PANEL_DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
++        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
++        return res.end('not found');
++      }
++      res.writeHead(200, {
++        'Content-Type': types[path.extname(file).toLowerCase()] || 'application/octet-stream',
++        'Cache-Control': 'no-cache, no-store, must-revalidate',
++      });
++      return res.end(fs.readFileSync(file));
++    }
+     // 官方背景图静态服务：/wallpapers/<name>（供面板「主题」页缩略图预览）
+     if (req.method === 'GET' && /^\/wallpapers\//.test(req.url)) {
+       try {

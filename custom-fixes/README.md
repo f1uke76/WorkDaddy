@@ -21,12 +21,12 @@ WorkBuddy 5.13.1 将登录态文件从 `%LOCALAPPDATA%\CodeBuddyExtension\Data\P
 手机端控制面板需要改 `scripts/daemon.js` 三处（监听地址、`/m` 静态托管、`POST /api/panel/token` 口令换令牌），
 细节见 `web-panel/README.md`。
 
-`patched/daemon-1.6.1-webpanel.js` 是 **已打补丁的整份快照**（上游 1.6.1）。上游发新版后：
+`patched/daemon-1.6.1-webpanel.diff` 是相对上游 1.6.1 的补丁（3 处、约 100 行）。上游发新版后：
 
 1. `git fetch upstream && git merge upstream/main`
-2. 先对比差异：`diff scripts/daemon.js custom-fixes/patched/daemon-1.6.1-webpanel.js`
-3. 上新版仍要以新版为基准打补丁；只有确认上游这段逻辑没变时，才整份替换该快照。
-   整份替换会丢失上游在新版 daemon 里的其它改动，务必先 diff。
+2. 先试打：`patch -p1 --dry-run < custom-fixes/patched/daemon-1.6.1-webpanel.diff`
+   （在安装目录下执行，即含 `scripts/` 的那一层）
+3. 干净通过就去掉 `--dry-run` 正式打；有冲突说明上游改动了同一段，按冲突上下文手工合。
 
 自检：启动后在电脑上 `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:47832/m/`，返回 `200` 即补丁生效。
 
