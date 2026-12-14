@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WorkDaddy · 切换账号</title>
+<meta name="theme-color" content="#f2f2f4">
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="wbs-root wbs-web" id="root">
+  <header class="web-head">
+    <div class="web-title">
+      <span class="web-brand">WorkDaddy</span><span class="web-sep">·</span><span>切换账号</span>
+    </div>
+    <div class="web-state" id="connState"><i class="web-dot"></i><span id="connText">连接中</span></div>
+  </header>
+
+  <main class="web-card" id="panel" hidden>
+    <div class="wbs-acct-list" id="list"></div>
+    <div class="wbs-empty" id="empty" hidden>还没有可切换的账号。</div>
+  </main>
+
+  <section class="web-card web-gate" id="gate" hidden>
+    <div class="web-gate-title" id="gateTitle">连接</div>
+    <div class="web-gate-body" id="gateBody"></div>
+  </section>
+
+  <footer class="web-foot">
+    <span id="modeLabel"></span>
+    <span id="syncLabel"></span>
+  </footer>
+
+  <div class="web-toast" id="toast" hidden></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
