@@ -409,8 +409,12 @@
       els.syncLabel.parentNode.appendChild(btn);
     }
     relayRefresh().then(function () {
-      // 状态超过 3 分钟没更新，主动让电脑侧回写一次。
-      if (state.updated && Date.now() - state.updated > 180000) relayCommand('REFRESH').catch(function () {});
+      // 状态过期时主动让电脑侧回写一次；10 分钟内只触发一次，避免刷出大量 issue。
+      var lastAuto = Number(store.get('wbs.autoRefreshAt') || 0);
+      if (state.updated && Date.now() - state.updated > 180000 && Date.now() - lastAuto > 600000) {
+        store.set('wbs.autoRefreshAt', String(Date.now()));
+        relayCommand('REFRESH').catch(function () {});
+      }
     }).catch(function (e) {
       toast(e.message || '读取状态失败', 3000);
       setConn('warn', '等待状态');

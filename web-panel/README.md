@@ -26,6 +26,20 @@
 - 执行指令：open Issues 里标题 `WBS SWITCH <uid>` / `WBS REFRESH`，执行后回评论并关闭
 - 令牌：不落地，优先 `WBS_GH_TOKEN`，否则用 `git credential fill`
 
+## 部署清单（本机已验证）
+
+| 源文件 | 安装位置 |
+|---|---|
+| `web-panel/index.html` `app.js` `app.css` `panel.css` | `<WorkDaddy>\web\` |
+| `relay-agent/wbs-relay-agent.js` | `<WorkDaddy>\web-relay\` |
+| `web-relay-start.vbs`（静默启动中转，用自带 `scripts/runtime/node/node.exe`） | `<WorkDaddy>\` |
+| `%APPDATA%\WorkDaddy\web-panel.json` | `{"bindHost":"0.0.0.0","pin":"<8位口令>"}` |
+
+开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 里 `WorkDaddy.WebRelay`
+→ `wscript.exe "<WorkDaddy>\web-relay-start.vbs"`（与 `WorkBuddy.WorkBuddy` 自启项并存）。
+
+外网直连还需在路由器把 TCP `47832` 映射到本机内网 IP；未映射时用中转通道。
+
 ## 界面
 
 账号卡片沿用面板的 `wbs-*` 样式（`panel.css` 直接取自 `inject.js` 的样式段），

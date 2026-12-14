@@ -65,6 +65,22 @@ function ghTokenFromGit() {
 
 let GH_TOKEN = process.env.WBS_GH_TOKEN || '';
 
+// 带超时与重试的 fetch：GitHub API 在国内会偶发连接重置，单次失败不代表逻辑错
+async function fetchRetry(url, init, tries = 3) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fetch(url, Object.assign({ signal: AbortSignal.timeout(20000) }, init));
+    } catch (e) {
+      last = e;
+      if (i < tries - 1) await sleep(700 * (i + 1));
+    }
+  }
+  const err = new Error((last && (last.cause && last.cause.message || last.message)) || 'network');
+  err.network = true;
+  throw err;
+}
+
 async function gh(urlPath, opts = {}) {
   const headers = Object.assign({
     Authorization: 'Bearer ' + GH_TOKEN,
@@ -72,7 +88,7 @@ async function gh(urlPath, opts = {}) {
     'User-Agent': 'WorkDaddy-Relay-Agent',
   }, opts.headers || {});
   if (opts.body) headers['Content-Type'] = 'application/json';
-  const res = await fetch('https://api.github.com' + urlPath, {
+  const res = await fetchRetry('https://api.github.com' + urlPath, {
     method: opts.method || 'GET',
     headers,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -89,12 +105,12 @@ async function gh(urlPath, opts = {}) {
 }
 
 async function daemonCall(p, opts = {}) {
-  const res = await fetch(`http://127.0.0.1:${daemonPort()}${p}`, {
+  const res = await fetchRetry(`http://127.0.0.1:${daemonPort()}${p}`, {
     method: opts.method || 'GET',
     headers: Object.assign({ 'X-WorkDaddy-Token': daemonToken() },
       opts.body ? { 'Content-Type': 'application/json' } : {}),
     body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  }, 2);
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || data.ok === false) {
     throw new Error((data && data.error) || ('daemon HTTP ' + res.status));
@@ -255,10 +271,18 @@ async function main() {
   log('中转守护已启动：' + me.login + ' → ' + REPO.owner + '/' + REPO.repo + '，daemon 端口 ' + daemonPort());
 
   let publishing = false;
+  // 网络抖动只在「首次失败」和「恢复」时各记一条，避免日志被刷满
+  let netDown = false;
+  const note = (ok, what, msg) => {
+    if (!ok && !netDown) { netDown = true; log(what + '失败：' + msg + '（将持续重试）'); }
+    else if (ok && netDown) { netDown = false; log('网络已恢复，' + what + '正常'); }
+  };
+
   const tickState = async () => {
     if (publishing) return;
     publishing = true;
-    try { await publishState(false); } catch (e) { log('状态发布失败：' + e.message); }
+    try { await publishState(false); note(true, '状态发布', ''); }
+    catch (e) { note(false, '状态发布', e.message); }
     publishing = false;
   };
 
@@ -269,7 +293,8 @@ async function main() {
   setInterval(async () => {
     if (busy) return;
     busy = true;
-    try { await processIssues(); } catch (e) { log('轮询失败：' + e.message); }
+    try { await processIssues(); note(true, '轮询', ''); }
+    catch (e) { note(false, '轮询', e.message); }
     busy = false;
   }, POLL_MS);
 }
