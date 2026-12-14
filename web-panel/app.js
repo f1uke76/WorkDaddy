@@ -275,7 +275,7 @@
   function ghCall(path, opts) {
     opts = opts || {};
     var headers = Object.assign({
-      'Authorization': 'Bearer ' + getPat(),
+      'Authorization': 'Bearer ' + (opts.pat || getPat()),
       'Accept': 'application/vnd.github+json'
     }, opts.headers || {});
     if (opts.body) headers['Content-Type'] = 'application/json';
@@ -355,6 +355,12 @@
     });
   }
 
+  function maskPat(s) {
+    s = String(s || '');
+    if (s.length <= 12) return '(长度 ' + s.length + ')';
+    return '长度 ' + s.length + '，' + s.slice(0, 15) + '…' + s.slice(-4);
+  }
+
   function showPatGate() {
     els.gate.hidden = false;
     els.gateTitle.textContent = '连接 GitHub';
@@ -362,25 +368,35 @@
       '<div class="web-field"><label>Fine-grained PAT（仅 Relay-Station：Issues + Contents 读写）</label>' +
       '<input class="web-input" id="patInput" type="password" autocomplete="off" placeholder="github_pat_…"></div>' +
       '<div class="web-row"><button class="web-btn" id="patBtn">保存并连接</button>' +
+      '<button class="web-btn ghost" id="patClear">清空重填</button>' +
       '<a class="web-btn ghost" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="https://github.com/login?return_to=%2Ff1uke76%2FRemoteDL%2Fblob%2Fmain%2Fpat.md" target="_blank" rel="noopener">获取令牌</a></div>' +
       '<div class="web-hint" id="patHint"></div>';
     var input = document.getElementById('patInput');
     var btn = document.getElementById('patBtn');
+    var clear = document.getElementById('patClear');
     var hint = document.getElementById('patHint');
-    input.value = getPat();
+    // 不再自动带入旧令牌：手机上容易误把上次存的错误 PAT 当成新填的提交
+    var saved = getPat();
+    if (saved) hint.textContent = '上次保存的令牌：' + maskPat(saved) + '（如需更换请清空后重新粘贴）';
+    clear.addEventListener('click', function () {
+      store.del(PAT_KEY);
+      input.value = '';
+      hint.textContent = '已清空，请粘贴新的令牌';
+      input.focus();
+    });
     var submit = function () {
       var pat = input.value.trim();
-      if (!pat) { input.focus(); return; }
+      if (!pat) { hint.textContent = '请先粘贴令牌'; input.focus(); return; }
       btn.disabled = true;
       hint.textContent = '正在验证…';
-      ghCall('/user').then(function (u) {
+      ghCall('/user', { pat: pat }).then(function (u) {
         if (!u || !u.login) throw new Error((u && u.message) || '令牌无效');
         store.set(PAT_KEY, pat);
         hint.textContent = '已连接：' + u.login;
         els.gate.hidden = true;
         bootRelay();
       }).catch(function (e) {
-        hint.textContent = e.message || '验证失败';
+        hint.textContent = (e.message || '验证失败') + '（本次填入：' + maskPat(pat) + '）';
         btn.disabled = false;
       });
     };
