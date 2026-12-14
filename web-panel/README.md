@@ -1,46 +1,55 @@
 # 网页版账号面板（WorkDaddy）
 
-手机浏览器里控制 WorkDaddy 切换账号。两条通道，同一套界面代码：
+手机浏览器控制 WorkDaddy 切换账号。两条通道，同一套界面代码，界面与本地面板一致。
+
+> **架构原则（2026-12-14 起）**：不再修改 `scripts/daemon.js`。daemon 保持上游 1.6.1 原版，
+> 只监听 `127.0.0.1:47832`。远程控制全部走**独立的旁路服务** `control-bridge`，
+> 它只做"鉴权 + 转发"，把指令透传给 daemon 原生 API，切号最终仍由 daemon 自己执行。
 
 | 通道 | 地址 | 说明 |
 |---|---|---|
-| 直连（主） | `http://<公网IP或DDNS>:47832/m/` 或局域网 `http://192.168.x.x:47832/m/` | daemon 自己托管页面，实时、无需中转 |
+| 直连（主） | `http://<电脑IP>:47833/m/` | 旁路服务 `control-bridge` 托管页面并转发指令，实时、无中转 |
 | 中转（备） | https://f1uke76.github.io/Relay-Station/wbs-panel/ | 不在同一网络时用，经 GitHub Issues 队列，延迟约 6~10 秒 |
 
-## 直连通道：需要 daemon 侧的三处补丁
+## 直连通道：旁路服务 control-bridge
 
-升级 WorkDaddy 会覆盖 `scripts/daemon.js`，升级后需要重新打补丁（`custom-fixes/` 里有脚本说明）。
+`control-bridge/control-bridge.js` 是独立 Node 进程，独立端口（默认 `47833`，`0.0.0.0`）：
 
-1. 监听地址可配置：
-   `const HOST = process.env.WBS_BIND_HOST || PANEL_CONFIG.bindHost || '127.0.0.1';`
-   配置来自 `%APPDATA%\WorkDaddy\web-panel.json`：`{"bindHost":"0.0.0.0","pin":"8位口令"}`。
-2. 静态托管 `/m`：从 `<安装目录>/web` 读文件（本目录文件复制到那里）。
-3. `POST /api/panel/token`：用 `pin` 换 API 令牌；连续错 8 次锁 5 分钟；同源 Origin 放行；
-   非 loopback 访问 `/api/status` 等公开路径时改为要求令牌。
+- `GET /m/*`：从 `<WorkDaddy>\web\` 托管本目录的静态页面（同源，无 CORS 问题）
+- `POST /bridge/token`：用面板口令换发 12 小时会话令牌（仅 loopback 可调，错 8 次锁 5 分钟）
+- `GET /api/status`、`GET /api/accounts`、`POST /api/switch`：校验旁路令牌后，
+  用 `.api-token` 里的 daemon 原生令牌，**原样透传**给 `127.0.0.1:47832` 的同名 API。
+  daemon 令牌不出本机、不下发浏览器。
+- daemon 不在时明确报 502，不做任何"补救"或自行实现切换逻辑。
+
+口令来自 `%APPDATA%\WorkDaddy\web-panel.json` 的 `pin`（daemon 不读这个文件了，只有旁路服务读）。
+
+启动：`control-bridge/start.vbs`（静默、脱离会话）。防火墙放行 47833 用 `custom-fixes/Enable-WebPanel.cmd`（管理员运行）。
+**升级 WorkDaddy 不会影响旁路服务**——它不在 daemon 进程里，也不改任何 daemon 文件。
 
 ## 中转通道：relay-agent
 
-`relay-agent/wbs-relay-agent.js` 跑在电脑上，轮询中转库：
+`relay-agent/wbs-relay-agent.js` 跑在电脑上，轮询中转库 `f1uke76/Relay-Station`：
 
-- 读状态：把账号列表写到 `Relay-Station/wbs-panel/state.json`（手机号打码，不含令牌）
-- 执行指令：open Issues 里标题 `WBS SWITCH <uid>` / `WBS REFRESH`，执行后回评论并关闭
+- 读状态：把账号列表写到 `wbs-panel/state.json`（手机号打码，不含令牌）
+- 执行指令：open Issues 里标题 `WBS SWITCH <uid>` / `WBS STATUS`，执行后回评论并关闭
 - 令牌：不落地，优先 `WBS_GH_TOKEN`，否则用 `git credential fill`
+- 切号同样走 daemon 原生 `/api/switch`（读 `.api-token` 调 loopback），不碰 daemon 代码
 
 ## 部署清单（本机已验证）
 
 | 源文件 | 安装位置 |
 |---|---|
-| `web-panel/index.html` `app.js` `app.css` `panel.css` | `<WorkDaddy>\web\` |
+| `web-panel/index.html` `app.js` `app.css` `panel.css` | `<WorkDaddy>\web\`；同时部署到 Pages `wbs-panel/` |
+| `control-bridge/control-bridge.js` | `<WorkDaddy>\control-bridge\` |
+| `control-bridge/start.vbs` | `<WorkDaddy>\control-bridge-start.vbs` |
 | `relay-agent/wbs-relay-agent.js` | `<WorkDaddy>\web-relay\` |
-| `web-relay-start.vbs`（静默启动中转，用自带 `scripts/runtime/node/node.exe`） | `<WorkDaddy>\` |
-| `%APPDATA%\WorkDaddy\web-panel.json` | `{"bindHost":"0.0.0.0","pin":"<8位口令>"}` |
+| `web-relay-start.vbs`（静默启动中转） | `<WorkDaddy>\` |
+| `%APPDATA%\WorkDaddy\web-panel.json` | `{"pin":"<口令>"}`（`bindHost` 已弃用，保留无妨） |
 
-开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 里 `WorkDaddy.WebRelay`
-→ `wscript.exe "<WorkDaddy>\web-relay-start.vbs"`（与 `WorkBuddy.WorkBuddy` 自启项并存）。
-
-外网直连还需在路由器把 TCP `47832` 映射到本机内网 IP；未映射时用中转通道。
+daemon 由官方入口 `Start-WorkDaddy.cmd` / `Launch-WorkDaddy.vbs` 拉起，保持上游原版。
 
 ## 界面
 
-账号卡片沿用面板的 `wbs-*` 样式（`panel.css` 直接取自 `inject.js` 的样式段），
+账号卡片沿用面板的 `wbs-*` 样式（`panel.css` 取自 `inject.js` 的样式段），
 切换沿用面板的两击确认（3 秒内再点生效）。

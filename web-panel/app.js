@@ -12,7 +12,8 @@
 
   var params = new URLSearchParams(location.search);
   var apiBase = params.get('api') || '';
-  var isDirect = !!apiBase || location.port === '47832' || /^\/m(\/|$)/.test(location.pathname);
+  // 直连模式：页面由旁路服务 control-bridge 在 /m/ 托管，或 Pages 用 ?api= 指向旁路服务
+  var isDirect = !!apiBase || location.port === '47832' || location.port === '47833' || /^\/m(\/|$)/.test(location.pathname);
   var isGitHub = /(^|\.)github\.io$/.test(location.hostname);
 
   var store = {
@@ -145,13 +146,13 @@
     els.panel.hidden = false;
   }
 
-  // ---------- 直连模式（daemon 自托管 /m） ----------
+  // ---------- 直连模式（旁路服务 control-bridge 托管 /m） ----------
 
   function getToken() { return store.get(TOKEN_KEY); }
 
   function apiCall(path, opts) {
     opts = opts || {};
-    var headers = Object.assign({ 'X-WorkDaddy-Token': getToken() }, opts.headers || {});
+    var headers = Object.assign({ 'X-Bridge-Token': getToken() }, opts.headers || {});
     if (opts.body) headers['Content-Type'] = 'application/json';
     return fetch(apiBase + path, {
       method: opts.method || 'GET',
@@ -220,7 +221,7 @@
     els.gate.hidden = false;
     els.gateTitle.textContent = '输入面板口令';
     els.gateBody.innerHTML =
-      '<div class="web-field"><label>口令（daemon 启动时由 WBS_PANEL_PIN 指定）</label>' +
+      '<div class="web-field"><label>面板口令（与本机 web-panel.json 的 pin 一致）</label>' +
       '<input class="web-input" id="pinInput" type="password" inputmode="numeric" autocomplete="off" placeholder="面板口令"></div>' +
       '<button class="web-btn" id="pinBtn">连接</button>' +
       '<div class="web-hint" id="pinHint"></div>';
@@ -232,7 +233,7 @@
       if (!pin) { input.focus(); return; }
       btn.disabled = true;
       hint.textContent = '正在连接…';
-      fetch(apiBase + '/api/panel/token', {
+      fetch(apiBase + '/bridge/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pin })

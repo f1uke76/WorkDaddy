@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title WorkDaddy Web Panel - allow TCP 47832
+title WorkDaddy Web Panel - allow TCP 47833 (control-bridge)
 
 net session >nul 2>&1
 if %errorlevel% neq 0 (
@@ -9,14 +9,16 @@ if %errorlevel% neq 0 (
   exit /b
 )
 
-echo Adding inbound firewall rule for TCP 47832 ...
-powershell -NoProfile -Command "New-NetFirewallRule -DisplayName 'WorkDaddy Web Panel 47832' -Direction Inbound -Protocol TCP -LocalPort 47832 -Action Allow -Profile Any -ErrorAction SilentlyContinue"
-if %errorlevel% equ 0 (
-  echo.
-  echo Done. The web panel is now reachable from other devices.
-) else (
-  echo.
-  echo Failed to add rule. Check Windows Defender Firewall settings.
-)
+echo.
+echo WorkDaddy now uses a separate control-bridge on TCP 47833.
+echo The daemon stays on 127.0.0.1:47832 and is NOT exposed to LAN.
+echo.
+echo Adding inbound firewall rule for TCP 47833 ...
+powershell -NoProfile -Command "New-NetFirewallRule -DisplayName 'WorkDaddy Control Bridge 47833' -Direction Inbound -Protocol TCP -LocalPort 47833 -Action Allow -Profile Any -ErrorAction SilentlyContinue"
+echo.
+echo Optional: remove the old 47832 rule with:
+echo   Remove-NetFirewallRule -DisplayName 'WorkDaddy Web Panel 47832'
+echo.
+echo Done. Phone / LAN can open  http://^<this-PC-IP^>:47833/m/
 echo.
 pause
