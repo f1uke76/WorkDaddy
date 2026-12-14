@@ -11,6 +11,7 @@
 | `Launch-WorkDaddy.vbs` | 桌面图标/开机自启代理：先修正目标路径，再启动 WorkDaddy | `<WorkDaddy 安装目录>\Launch-WorkDaddy.vbs` |
 | `Start-WorkDaddy.cmd` | 便携版启动入口（已加 fix-target 调用） | `<WorkDaddy 安装目录>\Start-WorkDaddy.cmd` |
 | `apply-launch-proxy.js` | 修正桌面图标与开机自启项，让它们走代理脚本 | `<WorkDaddy 安装目录>\scripts\apply-launch-proxy.js` |
+| `Enable-WebPanel.cmd` | 右键管理员运行：放行 TCP 47832 入站，让手机/Tailscale 能访问 `/m` 面板 | `<WorkDaddy 安装目录>\`（双击自动提权） |
 
 ## 背景
 
