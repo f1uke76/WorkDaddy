@@ -1,0 +1,30 @@
+# 本地定制补丁（custom/workbuddy-5.13 分支）
+
+本目录保存本机 WorkBuddy 5.13.1 环境下需要的适配脚本，独立于上游仓库，避免与 `git pull upstream main` 冲突。
+
+## 文件说明
+
+| 文件 | 用途 | 安装位置 |
+|---|---|---|
+| `fix-target.js` | 自动探测 WorkBuddy `versions\<版本>\WorkBuddy-app.exe` 并重写 `workbuddy-target.json` | `<WorkDaddy 安装目录>\fix-target.js` |
+| `Fix-Target.cmd` | 双击运行上面脚本的入口 | `<WorkDaddy 安装目录>\Fix-Target.cmd` |
+| `Launch-WorkDaddy.vbs` | 桌面图标/开机自启代理：先修正目标路径，再启动 WorkDaddy | `<WorkDaddy 安装目录>\Launch-WorkDaddy.vbs` |
+| `Start-WorkDaddy.cmd` | 便携版启动入口（已加 fix-target 调用） | `<WorkDaddy 安装目录>\Start-WorkDaddy.cmd` |
+| `apply-launch-proxy.js` | 修正桌面图标与开机自启项，让它们走代理脚本 | `<WorkDaddy 安装目录>\scripts\apply-launch-proxy.js` |
+
+## 背景
+
+WorkBuddy 5.13.1 将登录态文件从 `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\` 迁移到 `~/.workbuddy/auth/`，且主程序改为 `versions\<版本>\WorkBuddy-app.exe`。这些脚本让 WorkDaddy 能自动适配。
+
+## 同步上游更新的方式
+
+```bash
+git fetch upstream
+git merge upstream/main      # 或 git rebase upstream/main
+```
+
+`custom-fixes/` 是新增目录，不会和上游文件冲突。合并后按需把脚本复制到安装目录即可。
+
+## 当前安装目录位置
+
+`D:\Program Files\WorkDaddy`（旧版备份：`D:\Program Files\WorkDaddy.old-20261214-0905`）
