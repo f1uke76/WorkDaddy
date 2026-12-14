@@ -228,6 +228,10 @@ async function processIssues() {
     it && !it.pull_request && typeof it.title === 'string' && it.title.startsWith(PREFIX));
   for (const issue of jobs) {
     const cmd = issue.title.slice(PREFIX.length).trim();
+    // 抢占式关闭：先关闭再执行。切号可能重启客户端/中断进程，
+    // 若保留 open，agent 下次启动会再次消费同一条指令（僵尸指令，反复切号）。
+    // 先关闭可保证每条指令最多被执行一次。
+    await closeIssue(issue.number);
     log(`执行指令 #${issue.number}：${cmd}`);
     let text = '';
     try {
@@ -252,7 +256,6 @@ async function processIssues() {
       await comment(issue.number, '<!--WBS-ERR-->\n' + text);
       log(`指令 #${issue.number} 失败：${e.message}`);
     }
-    await closeIssue(issue.number);
   }
 }
 
