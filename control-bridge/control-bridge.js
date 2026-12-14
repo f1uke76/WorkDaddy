@@ -200,8 +200,8 @@ const server = http.createServer((req, res) => {
   const pathname = qIndex >= 0 ? raw.slice(0, qIndex) : raw;
   const query = qIndex >= 0 ? raw.slice(qIndex) : '';
 
-  // 静态网页：同源托管，手机/公网访问
-  if (req.method === 'GET' && /^\/m(\/|$|\?)/.test(raw)) return serveStatic(req, res, raw);
+  // 静态网页：同源托管，手机/公网访问（HEAD 仅用于探活/诊断）
+  if ((req.method === 'GET' || req.method === 'HEAD') && /^\/m(\/|$|\?)/.test(raw)) return serveStatic(req, res, raw);
   if (req.method === 'GET' && pathname === '/') {
     res.writeHead(302, { Location: '/m/' });
     return res.end();

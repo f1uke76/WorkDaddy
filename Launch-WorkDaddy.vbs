@@ -51,18 +51,13 @@ Else
   Log "missing launcher: " & launcherExe
 End If
 
-' Web console side services: follow WorkDaddy launch chain, no separate autorun.
-' control-bridge listens on 127.0.0.1:47833 (port conflict is a natural single-instance guard).
-' relay agent has its own single-instance guard in web-relay-start.vbs.
-Dim bridgeStart, relayStart, wscriptExe
+' Web console side services: one supervisor keeps them alive.
+' It only observes ports/processes and (re)starts the missing piece; it never
+' modifies daemon.js, never rebinds its listener, never proxies /api traffic.
+Dim stackStart, wscriptExe
 wscriptExe = WScript.FullName
-bridgeStart = base & "\control-bridge-start.vbs"
-relayStart = base & "\web-relay-start.vbs"
-If fso.FileExists(bridgeStart) Then
-  rc = sh.Run("""" & wscriptExe & """ """ & bridgeStart & """", 0, False)
-  Log "web control-bridge start requested rc=" & rc
-End If
-If fso.FileExists(relayStart) Then
-  rc = sh.Run("""" & wscriptExe & """ """ & relayStart & """", 0, False)
-  Log "web relay-agent start requested rc=" & rc
+stackStart = base & "\stack-start.vbs"
+If fso.FileExists(stackStart) Then
+  rc = sh.Run("""" & wscriptExe & """ """ & stackStart & """", 0, False)
+  Log "web service stack start requested rc=" & rc
 End If

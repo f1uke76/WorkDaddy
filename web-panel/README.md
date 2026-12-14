@@ -11,6 +11,10 @@
 | 直连（主） | `http://<电脑IP>:47833/m/` | 旁路服务 `control-bridge` 托管页面并转发指令，实时、无中转 |
 | 中转（备） | https://f1uke76.github.io/Relay-Station/wbs-panel/ | 不在同一网络时用，经 GitHub Issues 队列，延迟约 6~10 秒 |
 
+> **中转页托管位置**：GitHub Pages，仓库 `f1uke76/Relay-Station` 的 `main` 分支，页面在 `wbs-panel/`。
+> 线上唯一入口就是上面这个地址，仓库里没有第二个"旧面板"。页面底部固定显示
+> `build 20261214 · 旁路架构 v1.0`，没有这行就是浏览器缓存（`Ctrl+Shift+R` 或换无痕窗口）。
+
 ## 直连通道：旁路服务 control-bridge
 
 `control-bridge/control-bridge.js` 是独立 Node 进程，独立端口（默认 `47833`，`0.0.0.0`）：
@@ -48,6 +52,24 @@
 | `%APPDATA%\WorkDaddy\web-panel.json` | `{"pin":"<口令>"}`（`bindHost` 已弃用，保留无妨） |
 
 daemon 由官方入口 `Start-WorkDaddy.cmd` / `Launch-WorkDaddy.vbs` 拉起，保持上游原版。
+
+## 服务栈保活（为什么以前"面板又打不开了"）
+
+以前 bridge / relay 只在 `Launch-WorkDaddy.vbs` 执行时才起来。如果 WorkBuddy 是开机自启或
+直接双击打开的，WorkDaddy 启动链没跑，daemon 与 bridge 就都不存在，面板自然连不上。
+
+现在由 `stack-supervisor.js` 统一保活，只做**外部观察 + 缺谁补谁**：
+
+| 进程 | 探测方式 | 缺失时 |
+|---|---|---|
+| daemon / watchdog | TCP 127.0.0.1:47832 / 47932 | 两者都不在才拉起 `watchdog-start.vbs`（由上游 watchdog 自己 spawn 原版 daemon） |
+| control-bridge | `GET 47833/bridge/health` | 拉起 `control-bridge-start.vbs` |
+| relay agent | 进程命令行含 `wbs-relay-agent.js` | 拉起 `web-relay-start.vbs` |
+
+- 自身单实例锁：回环 `47936`；巡检间隔 20 秒；日志 `%APPDATA%\WorkDaddy\stack-supervisor.log`
+- 登录自启：计划任务 `WorkDaddy Stack`（`node.exe stack-supervisor.js`，用户级，不需要管理员）
+- 手动拉起 / 诊断：双击 `Start-WorkDaddy-Stack.cmd`，会打印 47832 / 47833 的实时状态
+- 卸载自启：`schtasks /delete /tn "WorkDaddy Stack" /f`
 
 ## 界面
 
